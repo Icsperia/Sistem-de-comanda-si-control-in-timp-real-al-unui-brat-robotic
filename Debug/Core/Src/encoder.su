@@ -1,0 +1,2 @@
+..\Core\Src\encoder.c:68:6:encoder_init	16	static
+..\Core\Src\encoder.c:109:10:encoder_get_value	16	static
