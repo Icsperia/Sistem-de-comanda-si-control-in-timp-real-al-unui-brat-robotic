@@ -17,6 +17,14 @@ extern "C" {
 #define vertical_articulation 128.0f
 #define horizontal_articulation 138.0f
 #define PI 3.14159265358979323846264338327950288f
+
+#define UDP_SERVER_PORT 3333
+#define RX_BUF_MAX_LEN  50
+#define TX_BUF_SIZE     128
+#define DEST_IP_ADDR0      192
+#define DEST_IP_ADDR1      168
+#define DEST_IP_ADDR2      1
+#define DEST_IP_ADDR3      50
 /* USER CODE END Private defines */
 
 

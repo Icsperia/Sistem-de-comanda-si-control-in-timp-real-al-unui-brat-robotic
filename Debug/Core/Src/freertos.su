@@ -1,6 +1,9 @@
-..\Core\Src\freertos.c:87:6:vApplicationGetIdleTaskMemory	24	static
-..\Core\Src\freertos.c:100:6:MX_FREERTOS_Init	72	static
-..\Core\Src\freertos.c:144:6:StartDefaultTask	56	static
-..\Core\Src\freertos.c:208:6:StartAdcReadings	96	static
-..\Core\Src\freertos.c:264:7:Read_Analogic_Pin	40	static
-..\Core\Src\freertos.c:283:5:_write	24	static
+..\Core\Src\freertos.c:98:6:vApplicationGetIdleTaskMemory	24	static
+..\Core\Src\freertos.c:111:6:MX_FREERTOS_Init	160	static
+..\Core\Src\freertos.c:167:6:StartDefaultTask	40	static
+..\Core\Src\freertos.c:223:6:StartAdcReadings	96	static
+..\Core\Src\freertos.c:262:6:Start_debugging_task	16	static
+..\Core\Src\freertos.c:279:6:Start_send_packets	40	static
+..\Core\Src\freertos.c:311:6:Start_receive_packets	16	static
+..\Core\Src\freertos.c:327:14:Read_Analogic_Pin	40	static
+..\Core\Src\freertos.c:352:5:_write	24	static

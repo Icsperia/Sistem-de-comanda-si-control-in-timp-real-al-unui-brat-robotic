@@ -1,8 +1,8 @@
 /* USER CODE BEGIN Header */
 /**
   ******************************************************************************
-  * File Name          : freertos.c
-  * Description        : Code for freertos applications
+  * @file           : freertos.c
+  * @brief          : Code for FreeRTOS applications
   ******************************************************************************
   */
 /* USER CODE END Header */
@@ -15,38 +15,40 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <stdio.h>
 #include "lwip/netif.h"
 #include "lwip/ip4_addr.h"
 #include "ethernetif.h"
 #include "netif/etharp.h"
-#include "adc.h"
-#include <stdio.h>
-#include "udp.h"
 #include "lwip.h"
+#include "udp.h"
+#include "adc.h"
+#include "i2c.h"
 #include "constants.h"
 #include "inverse_kinematic.h"
 #include "ssd1306.h"
-#include "i2c.h"
+#include "encoder.h"
+
 extern struct netif gnetif;
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-typedef struct{
-float x1, y1, x2,y2;
-uint32_t ts;
-}Joysticks;
-
+typedef struct {
+    float x1, y1, x2, y2;
+    uint32_t ts;
+} Joysticks;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define ADC_TIMEOUT_MS  10
+#define ADC_MAX_RAW     4095.0f
+#define ADC_VREF        3.3f
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
@@ -54,25 +56,34 @@ uint32_t ts;
 QueueHandle_t QueueJoysticks;
 QueueHandle_t QueueIK;
 
+/* Declarare variabile globale de stare */
+joint_angles current_angles;
+Joysticks current_joysticks;
 
-
+/* Periferice externe */
 extern ADC_HandleTypeDef hadc1;
-extern UART_HandleTypeDef huart3;
 extern ADC_HandleTypeDef hadc3;
+extern UART_HandleTypeDef huart3;
 extern ETH_HandleTypeDef heth;
 extern I2C_HandleTypeDef hi2c1;
-extern volatile uint32_t dbg_rx_isr, dbg_rx_pkts, dbg_tx_calls, dbg_tx_ok;
+extern TIM_HandleTypeDef htim3;
 /* USER CODE END Variables */
 osThreadId defaultTaskHandle;
 osThreadId ADC_ReadingsHandle;
+osThreadId debugging_taskHandle;
+osThreadId send_packetsHandle;
+osThreadId receive_packetsHandle;
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
-float Read_Analogic_Pin(ADC_HandleTypeDef *hadc, uint32_t channel);
+static float Read_Analogic_Pin(ADC_HandleTypeDef *hadc, uint32_t channel);
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void const * argument);
 void StartAdcReadings(void const * argument);
+void Start_debugging_task(void const * argument);
+void Start_send_packets(void const * argument);
+void Start_receive_packets(void const * argument);
 
 extern void MX_LWIP_Init(void);
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
@@ -115,8 +126,8 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE END RTOS_TIMERS */
 
   /* USER CODE BEGIN RTOS_QUEUES */
-	 QueueJoysticks = xQueueCreate(1, sizeof(Joysticks));
-	 QueueIK = xQueueCreate(1, sizeof(joint_angles));
+  QueueJoysticks = xQueueCreate(1, sizeof(Joysticks));
+  QueueIK        = xQueueCreate(1, sizeof(joint_angles));
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
@@ -127,6 +138,18 @@ void MX_FREERTOS_Init(void) {
   /* definition and creation of ADC_Readings */
   osThreadDef(ADC_Readings, StartAdcReadings, osPriorityNormal, 0, 512);
   ADC_ReadingsHandle = osThreadCreate(osThread(ADC_Readings), NULL);
+
+  /* definition and creation of debugging_task */
+  osThreadDef(debugging_task, Start_debugging_task, osPriorityNormal, 0, 1024);
+  debugging_taskHandle = osThreadCreate(osThread(debugging_task), NULL);
+
+  /* definition and creation of send_packets */
+  osThreadDef(send_packets, Start_send_packets, osPriorityNormal, 0, 1024);
+  send_packetsHandle = osThreadCreate(osThread(send_packets), NULL);
+
+  /* definition and creation of receive_packets */
+  osThreadDef(receive_packets, Start_receive_packets, osPriorityIdle, 0, 1024);
+  receive_packetsHandle = osThreadCreate(osThread(receive_packets), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -147,57 +170,49 @@ void StartDefaultTask(void const * argument)
   MX_LWIP_Init();
   /* USER CODE BEGIN StartDefaultTask */
   osDelay(2000);
- udpServer_init();
- printf("SUCCES: OLED inițializat cu succes!\r\n");
- uint8_t init_res = ssd1306_Init(&hi2c1);
-   if (init_res != 0) {
-       printf("EROARE I2C: ssd1306_Init a eșuat (Cod: %d)\r\n", init_res);
-   } else {
-       printf("SUCCES: OLED inițializat cu succes!\r\n");
+  udpServer_init();
+  encoder_init(&htim3);
 
-       ssd1306_Fill(Black);
-       ssd1306_SetCursor(0, 0);
-       ssd1306_WriteString("OLED Ready", Font_7x10, White);
-       ssd1306_UpdateScreen(&hi2c1);
-   }
-	  for(;;)
-	    {
-	    	// MX_LWIP_Process();
-	    	HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_0);   // LED albastru
-	      osDelay(200);
+  uint8_t oled_ok = 0;
 
-	      Joysticks test;
-	      joint_angles test1;
-//	      if (++cnt >= 5)
-//	      {
-//	        cnt = 0;
-//	        printf("rxISR=%lu rxPkts=%lu txCalls=%lu txOk=%lu MMCtx=%lu MMCcrcErr=%lu\r\n",
-//	               (unsigned long)dbg_rx_isr,  (unsigned long)dbg_rx_pkts,
-//	               (unsigned long)dbg_tx_calls, (unsigned long)dbg_tx_ok,
-//	               (unsigned long)heth.Instance->MMCTGFCR,
-//	               (unsigned long)heth.Instance->MMCRFCECR);
+  /* Verificăm dacă SSD1306 răspunde pe I2C (adresa standard 0x78) */
+  if (HAL_I2C_IsDeviceReady(&hi2c1, 0x78, 2, 100) == HAL_OK) {
+      if (ssd1306_Init(&hi2c1) == 0) {
+          oled_ok = 1;
+          ssd1306_Fill(Black);
+          ssd1306_SetCursor(0, 0);
+          ssd1306_WriteString("OLED Ready!", Font_7x10, White);
+          ssd1306_UpdateScreen(&hi2c1);
+      }
+  }
 
-//	   if(xQueuePeek(QueueJoysticks, &test,0)==pdTRUE){
-//		   printf("X1=%.2f Y1=%.2f X2=%.2f Y2=%.2f\r\n",
-//		         test.x1, test.y1, test.x2, test.y2);
-//	   }
-////
-//		   if( xQueuePeek(QueueIK, &test1, 0)==pdTRUE){
-//			   printf("base=%.2f elbow=%.2f shoulder=%.2f\r\n",
-//					   test1.base, test1.elbow, test1.shoulder);
-//}
+  char buf[16];
 
-		   osDelay(200);
+  for(;;)
+  {
+      uint32_t encoder_data = encoder_get_value(&htim3);
+      printf("Encoder (Cod: %lu)\r\n", (unsigned long)encoder_data);
 
-	   //
+      if (oled_ok) {
+          ssd1306_Fill(Black);
 
+          // Rândul 1: Titlu / Status
+          ssd1306_SetCursor(0, 0);
+          ssd1306_WriteString("System OK", Font_7x10, White);
 
-	    //}
+          // Rândul 2: Valoare Encoder (Y = 16 pixeli mai jos)
+          ssd1306_SetCursor(0, 16);
+          snprintf(buf, sizeof(buf), "Enc: %lu", (unsigned long)encoder_data);
+          ssd1306_WriteString(buf, Font_7x10, White);
 
+          ssd1306_UpdateScreen(&hi2c1);
+      }
 
+      osDelay(100);
+  }
   /* USER CODE END StartDefaultTask */
 }
-}
+
 /* USER CODE BEGIN Header_StartAdcReadings */
 /**
 * @brief Function implementing the ADC_Readings thread.
@@ -208,78 +223,132 @@ void StartDefaultTask(void const * argument)
 void StartAdcReadings(void const * argument)
 {
   /* USER CODE BEGIN StartAdcReadings */
-
-  osThreadSetPriority(NULL, osPriorityLow);
-
   Joysticks joysticks;
   joint_angles joint;
- // joint_angles  angles;
-  /* Infinite loop */
+  uint32_t PreviousWakeTime = osKernelSysTick();
+
   for(;;)
   {
+      float b_x1 = Read_Analogic_Pin(&hadc1, ADC_CHANNEL_3);
+      float b_y1 = Read_Analogic_Pin(&hadc1, ADC_CHANNEL_10);
+      float b_x2 = Read_Analogic_Pin(&hadc3, ADC_CHANNEL_13);
+      float b_y2 = Read_Analogic_Pin(&hadc3, ADC_CHANNEL_9);
 
-	 float b_x1 =  Read_Analogic_Pin(&hadc1, ADC_CHANNEL_3);
-	 float b_y1 =  Read_Analogic_Pin(&hadc1, ADC_CHANNEL_10);
-	 float b_x2 =  Read_Analogic_Pin(&hadc3, ADC_CHANNEL_13);
-	 float b_y2 =  Read_Analogic_Pin(&hadc3, ADC_CHANNEL_9);
+      joysticks.x1 = map(b_x1, 0.0f, 3.3f, -82.0f,  82.0f);
+      joysticks.y1 = map(b_y1, 0.0f, 3.3f, -128.0f, 128.0f);
+      joysticks.x2 = map(b_x2, 0.0f, 3.3f, -138.0f, 138.0f);
+      joysticks.y2 = map(b_y2, 0.0f, 3.3f, -138.0f, 138.0f);
+      joysticks.ts = xTaskGetTickCount();
 
-//
-//
-//	joysticks.x1  = Read_Analogic_Pin(&hadc1, ADC_CHANNEL_3);
-//    joysticks.y1 = Read_Analogic_Pin(&hadc1, ADC_CHANNEL_10);
-//    joysticks.x2  = Read_Analogic_Pin(&hadc3, ADC_CHANNEL_13);
-//    joysticks.y2  = Read_Analogic_Pin(&hadc3, ADC_CHANNEL_9);
+      joint = inverse_kinematic(PI, arm_base, v_offset, vertical_articulation,
+                                horizontal_articulation, joysticks.x1, joysticks.y1, joysticks.x2);
+      joint.tick = xTaskGetTickCount();
 
-	     joysticks.x1  = map(b_x1, 0.0f, 3.3f, -82.0f, 82.0f);
-	     joysticks.y1  = map(b_y1, 0.0f, 3.3f, -128.0f, 128.0f);
-	     joysticks.x2  = map(b_x2, 0.0f, 3.3f, -138.0f,138.0f );
-	     joysticks.y2  = map(b_y2, 0.0f, 3.3f, -138.0f,138.0f );
-	 joysticks.ts = xTaskGetTickCount();
+      xQueueOverwrite(QueueIK, &joint);
+      xQueueOverwrite(QueueJoysticks, &joysticks);
 
-
-
-    joint = inverse_kinematic(PI, arm_base, v_offset, vertical_articulation, horizontal_articulation, joysticks.x1,  joysticks.y1,  joysticks.x2);
-    joint.tick = xTaskGetTickCount();
-    osDelay(200);
-//    printf("A0 (PA3): %.2f V | A1 (PC0): %.2f V | A3 (PF3): %.2f V\r\n",
-//    voltaj, voltaj1, voltaj2);
-
-//
-//joint.base = joints.base_angle;
-//joint.shoulder = joints.shoulder_angle;
-//joint.elbow = joints.elbow_angle;
-//joint.tick = xTaskGetTickCount();
-
-    xQueueOverwrite(QueueIK, &joint);
-    xQueueOverwrite(QueueJoysticks, &joysticks);
-    osDelay(200);
-
-
+      osDelayUntil(&PreviousWakeTime, 20);
   }
   /* USER CODE END StartAdcReadings */
 }
 
-/* Private application code --------------------------------------------------*/
-/* USER CODE BEGIN Application */
-float Read_Analogic_Pin(ADC_HandleTypeDef *hadc, uint32_t channel){
-  ADC_ChannelConfTypeDef sConfig = {0};
-  uint32_t raw_value = 0;
-  float voltage = 0.0f;
-  sConfig.Channel = channel;
-  sConfig.Rank = 1;
-  sConfig.SamplingTime = ADC_SAMPLETIME_56CYCLES;
-  if(HAL_ADC_ConfigChannel(hadc, &sConfig) != HAL_OK){
-    return -1.0f;
-  }
-  HAL_ADC_Start(hadc);
-  if(HAL_ADC_PollForConversion(hadc, 10) == HAL_OK){
-    raw_value = HAL_ADC_GetValue(hadc);
-    voltage = ((float)raw_value * 3.3f) / 4095.0f;
-  }
-  HAL_ADC_Stop(hadc);
-  return voltage;
+/* USER CODE BEGIN Header_Start_debugging_task */
+/**
+* @brief Function implementing the debugging_task thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Start_debugging_task */
+void Start_debugging_task(void const * argument)
+{
+  /* USER CODE BEGIN Start_debugging_task */
+	  for(;;)
+	  {
+	      osDelay(10);
+	  }
+  /* USER CODE END Start_debugging_task */
 }
 
+/* USER CODE BEGIN Header_Start_send_packets */
+/**
+* @brief Function implementing the send_packets thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Start_send_packets */
+void Start_send_packets(void const * argument)
+{
+  /* USER CODE BEGIN Start_send_packets */
+	 osDelay(3000);
+
+	  ip_addr_t dest_ip;
+	  IP_ADDR4(&dest_ip, DEST_IP_ADDR0, DEST_IP_ADDR1, DEST_IP_ADDR2, DEST_IP_ADDR3);
+	  uint32_t PreviousWakeTime = osKernelSysTick();
+
+	  for(;;)
+	  {
+	      if (xQueuePeek(QueueIK, &current_angles, pdMS_TO_TICKS(10)) == pdTRUE)
+	      {
+	          float val_base     = current_angles.base;
+	          float val_shoulder = current_angles.shoulder;
+	          float val_elbow    = current_angles.elbow;
+
+	          udp_transmit(&dest_ip, UDP_SERVER_PORT, val_base, val_shoulder, val_elbow);
+	      }
+	      osDelayUntil(&PreviousWakeTime, 50);
+	  }
+	  /* USER CODE END Start_debugging_task */
+	}
+  /* USER CODE END Start_send_packets */
+
+/* USER CODE BEGIN Header_Start_receive_packets */
+/**
+* @brief Function implementing the receive_packets thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Start_receive_packets */
+void Start_receive_packets(void const * argument)
+{
+  /* USER CODE BEGIN Start_receive_packets */
+  for(;;)
+  {
+      osDelay(10);
+  }
+  /* USER CODE END Start_receive_packets */
+}
+
+/* Private application code --------------------------------------------------*/
+/* USER CODE BEGIN Application */
+
+/**
+  * @brief  Citește valoarea analogică a unui canal specific și o convertește în Volți.
+  */
+static float Read_Analogic_Pin(ADC_HandleTypeDef *hadc, uint32_t channel)
+{
+  ADC_ChannelConfTypeDef sConfig = {0};
+  uint32_t raw_value = 0;
+
+  sConfig.Channel      = channel;
+  sConfig.Rank         = 1;
+  sConfig.SamplingTime = ADC_SAMPLETIME_56CYCLES;
+
+  if (HAL_ADC_ConfigChannel(hadc, &sConfig) != HAL_OK) {
+    return -1.0f;
+  }
+
+  HAL_ADC_Start(hadc);
+  if (HAL_ADC_PollForConversion(hadc, ADC_TIMEOUT_MS) == HAL_OK) {
+    raw_value = HAL_ADC_GetValue(hadc);
+  }
+  HAL_ADC_Stop(hadc);
+
+  return ((float)raw_value * ADC_VREF) / ADC_MAX_RAW;
+}
+
+/**
+  * @brief Redirecționare printf către UART3
+  */
 int _write(int file, char *ptr, int len)
 {
   HAL_UART_Transmit(&huart3, (uint8_t *)ptr, len, HAL_MAX_DELAY);

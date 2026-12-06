@@ -8,7 +8,7 @@ extern "C" {
 /* Includes ------------------------------------------------------------------*/
 
 /* USER CODE BEGIN Includes */
-#include "udp.h"
+
 #include"lwip/ip_addr.h"
 #include "lwip/pbuf.h"
 #include "lwip/opt.h"
@@ -24,11 +24,23 @@ extern "C" {
 
 /* USER CODE BEGIN Prototypes */
 
+typedef struct{
+	float x;
+	float y;
+	float z;
+ uint16_t timestamp;
+}udp_rxdata_t;
+
 void udpServer_init(void);
-void udp_receive_callback(void *arg, struct udp_pcb *upcb, struct pbuf *p, const ip_addr_t *addr, u16_t port);
+ void udp_receive(void *arg, struct udp_pcb *upcb,
+                                struct pbuf *p, const ip_addr_t *addr, u16_t port);
+
+
+ void udp_transmit( const ip_addr_t *addr, const uint16_t port, float val_base,float val_shoulder, float val_elbow);
+
 /* USER CODE END Prototypes */
 
 #ifdef __cplusplus
 }
 #endif
-#endif /*__ GPIO_H__ */
+#endif /* __UDP_H__ */

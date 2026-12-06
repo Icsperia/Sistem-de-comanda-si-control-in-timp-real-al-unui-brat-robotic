@@ -71,7 +71,7 @@ float x = x_coordonate;
 float y = y_coordonate;
 float z = z_coordonate;
 
-float  squared_x = x*x;
+float squared_x = x*x;
 float squared_y = y*y;
 
 float radius =  squared_x+squared_y;

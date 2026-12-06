@@ -22,6 +22,7 @@
 #include "adc.h"
 #include "i2c.h"
 #include "lwip.h"
+#include "tim.h"
 #include "usart.h"
 #include "usb_otg.h"
 #include "gpio.h"
@@ -85,7 +86,7 @@ int main(void)
   SCB_EnableICache();
 
   /* Enable D-Cache---------------------------------------------------------*/
-  SCB_EnableDCache();
+// SCB_EnableDCache();
 
   /* MCU Configuration--------------------------------------------------------*/
 
@@ -110,6 +111,7 @@ int main(void)
   MX_ADC1_Init();
   MX_ADC3_Init();
   MX_I2C1_Init();
+  MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
 
   /* USER CODE END 2 */
