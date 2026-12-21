@@ -1,3 +1,5 @@
-..\Core\Src\udp.c:39:6:udpServer_init	16	static
-..\Core\Src\udp.c:67:8:udp_receive	320	static,ignoring_inline_asm
-..\Core\Src\udp.c:95:7:udp_transmit	192	static
+..\Core\Src\udp.c:32:6:udpServer_init	16	static
+..\Core\Src\udp.c:111:6:udp_transmit_frame	56	static
+..\Core\Src\udp.c:139:13:udp_receive_callback	64	static
+..\Core\Src\udp.c:172:10:udp_receive	16	static
+..\Core\Src\udp.c:187:10:calculate_crc16	24	static

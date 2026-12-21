@@ -55,10 +55,12 @@ typedef struct {
 /* USER CODE BEGIN Variables */
 QueueHandle_t QueueJoysticks;
 QueueHandle_t QueueIK;
+QueueHandle_t QueueReceiveData;
 
 /* Declarare variabile globale de stare */
 joint_angles current_angles;
 Joysticks current_joysticks;
+udp_rxdata_t rxdata_t;
 
 /* Periferice externe */
 extern ADC_HandleTypeDef hadc1;
@@ -128,6 +130,7 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN RTOS_QUEUES */
   QueueJoysticks = xQueueCreate(1, sizeof(Joysticks));
   QueueIK        = xQueueCreate(1, sizeof(joint_angles));
+  QueueReceiveData        = xQueueCreate(16, sizeof(rxdata_t));
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
@@ -191,7 +194,7 @@ void StartDefaultTask(void const * argument)
   for(;;)
   {
       uint32_t encoder_data = encoder_get_value(&htim3);
-      printf("Encoder (Cod: %lu)\r\n", (unsigned long)encoder_data);
+      //printf("Encoder (Cod: %lu)\r\n", (unsigned long)encoder_data);
 
       if (oled_ok) {
           ssd1306_Fill(Black);
@@ -202,7 +205,7 @@ void StartDefaultTask(void const * argument)
 
           // Rândul 2: Valoare Encoder (Y = 16 pixeli mai jos)
           ssd1306_SetCursor(0, 16);
-          snprintf(buf, sizeof(buf), "Enc: %lu", (unsigned long)encoder_data);
+          snprintf(buf, sizeof(buf), "Encoder: %lu", (unsigned long)encoder_data);
           ssd1306_WriteString(buf, Font_7x10, White);
 
           ssd1306_UpdateScreen(&hi2c1);
@@ -244,8 +247,8 @@ void StartAdcReadings(void const * argument)
                                 horizontal_articulation, joysticks.x1, joysticks.y1, joysticks.x2);
       joint.tick = xTaskGetTickCount();
 
-      xQueueOverwrite(QueueIK, &joint);
-      xQueueOverwrite(QueueJoysticks, &joysticks);
+      xQueueSend(QueueIK, &joint, 10);
+      xQueueSend(QueueJoysticks, &joysticks, 10);
 
       osDelayUntil(&PreviousWakeTime, 20);
   }
@@ -261,13 +264,36 @@ void StartAdcReadings(void const * argument)
 /* USER CODE END Header_Start_debugging_task */
 void Start_debugging_task(void const * argument)
 {
-  /* USER CODE BEGIN Start_debugging_task */
+	  /* USER CODE BEGIN Start_debugging_task */
+udp_rxdata_t received_data;
 	  for(;;)
 	  {
-	      osDelay(10);
+//		  if (xQueueReceive(QueueReceiveData, &received_data, pdMS_TO_TICKS(10)) == pdTRUE)
+//			      {
+//
+//
+//			    	  //Send/Receive
+
+					  while(udp_receive(&received_data)==1){
+						   float val_base     =  received_data.x;
+									          float val_shoulder =  received_data.y;
+									           float val_elbow    =received_data.z;
+
+						 // xQueueReceive(QueueReceiveData, &received_data, 10);
+			printf("%.2f,%.2f,%.2f \n\r",val_base,val_shoulder,val_elbow);
+				    }
+
+					  osDelay(10);
+
+		  }
+
+
+
+
+
 	  }
   /* USER CODE END Start_debugging_task */
-}
+//}
 
 /* USER CODE BEGIN Header_Start_send_packets */
 /**
@@ -289,17 +315,20 @@ void Start_send_packets(void const * argument)
 	  {
 	      if (xQueuePeek(QueueIK, &current_angles, pdMS_TO_TICKS(10)) == pdTRUE)
 	      {
+
+	    	  xQueueReceive(QueueIK, &current_angles, 10);
+	    	  //Send/Receive
 	          float val_base     = current_angles.base;
 	          float val_shoulder = current_angles.shoulder;
 	          float val_elbow    = current_angles.elbow;
+	          udp_transmit_frame(&dest_ip, UDP_SERVER_PORT, MSG_TYPE_ANGLES, val_base, val_shoulder,  val_elbow);
 
-	          udp_transmit(&dest_ip, UDP_SERVER_PORT, val_base, val_shoulder, val_elbow);
 	      }
 	      osDelayUntil(&PreviousWakeTime, 50);
 	  }
-	  /* USER CODE END Start_debugging_task */
+	  /* USER CODE END Start_send_packets */
 	}
-  /* USER CODE END Start_send_packets */
+
 
 /* USER CODE BEGIN Header_Start_receive_packets */
 /**
