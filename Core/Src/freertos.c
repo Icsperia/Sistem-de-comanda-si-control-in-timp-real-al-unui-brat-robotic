@@ -171,45 +171,73 @@ void StartDefaultTask(void const * argument)
 {
   /* init code for LWIP */
   MX_LWIP_Init();
+  netif_set_link_up(&gnetif);
   /* USER CODE BEGIN StartDefaultTask */
   osDelay(2000);
   udpServer_init();
   encoder_init(&htim3);
 
   uint8_t oled_ok = 0;
-
-  /* Verificăm dacă SSD1306 răspunde pe I2C (adresa standard 0x78) */
+  udp_rxdata_t received_data;
+  joint_angles local_angles;
+  printf("hello \n\r");
   if (HAL_I2C_IsDeviceReady(&hi2c1, 0x78, 2, 100) == HAL_OK) {
       if (ssd1306_Init(&hi2c1) == 0) {
           oled_ok = 1;
-          ssd1306_Fill(Black);
-          ssd1306_SetCursor(0, 0);
-          ssd1306_WriteString("OLED Ready!", Font_7x10, White);
-          ssd1306_UpdateScreen(&hi2c1);
+//          ssd1306_Fill(Black);
+//          ssd1306_SetCursor(0, 0);
+//          ssd1306_WriteString("OLED Ready!", Font_7x10, White);
+//          ssd1306_UpdateScreen(&hi2c1);
       }
-  }
+}
 
   char buf[16];
-
+ char coor_buf[32];
   for(;;)
   {
       uint32_t encoder_data = encoder_get_value(&htim3);
-      //printf("Encoder (Cod: %lu)\r\n", (unsigned long)encoder_data);
 
-      if (oled_ok) {
-          ssd1306_Fill(Black);
 
-          // Rândul 1: Titlu / Status
-          ssd1306_SetCursor(0, 0);
-          ssd1306_WriteString("System OK", Font_7x10, White);
+      if (xQueuePeek(QueueIK, &local_angles, pdMS_TO_TICKS(10)) == pdTRUE)
+     	      {
 
-          // Rândul 2: Valoare Encoder (Y = 16 pixeli mai jos)
-          ssd1306_SetCursor(0, 16);
-          snprintf(buf, sizeof(buf), "Encoder: %lu", (unsigned long)encoder_data);
-          ssd1306_WriteString(buf, Font_7x10, White);
+     	    	  xQueueReceive(QueueIK, &local_angles, 10);
+     	    	  //Send/Receive
+//     	          float val_base     = current_angles.base;
+//     	          float val_shoulder = current_angles.shoulder;
+//     	          float val_elbow    = current_angles.elbow;
 
-          ssd1306_UpdateScreen(&hi2c1);
-      }
+                 }
+                     if (oled_ok) {
+                              ssd1306_Fill(Black);
+
+
+                              ssd1306_SetCursor(0, 0);
+                              ssd1306_WriteString("System OK", Font_7x10, White);
+
+
+                              ssd1306_SetCursor(0, 14);
+                              snprintf(buf, sizeof(buf), "Enc: %lu", (unsigned long)encoder_data);
+                              ssd1306_WriteString(buf, Font_7x10, White);
+
+
+                              ssd1306_SetCursor(0, 28);
+                              snprintf(coor_buf, sizeof(coor_buf), "X: %.2f", local_angles.base);
+                              ssd1306_WriteString(coor_buf, Font_7x10, White);
+
+
+                              ssd1306_SetCursor(0, 40);
+                              snprintf(coor_buf, sizeof(coor_buf), "Y: %.2f", local_angles.shoulder);
+                              ssd1306_WriteString(coor_buf, Font_7x10, White);
+
+
+                              ssd1306_SetCursor(0, 52);
+                              snprintf(coor_buf, sizeof(coor_buf), "Z: %.2f", local_angles.elbow);
+                              ssd1306_WriteString(coor_buf, Font_7x10, White);
+
+                              ssd1306_UpdateScreen(&hi2c1);
+                          }
+
 
       osDelay(100);
   }
@@ -237,17 +265,17 @@ void StartAdcReadings(void const * argument)
       float b_x2 = Read_Analogic_Pin(&hadc3, ADC_CHANNEL_13);
       float b_y2 = Read_Analogic_Pin(&hadc3, ADC_CHANNEL_9);
 
-      joysticks.x1 = map(b_x1, 0.0f, 3.3f, -82.0f,  82.0f);
-      joysticks.y1 = map(b_y1, 0.0f, 3.3f, -128.0f, 128.0f);
-      joysticks.x2 = map(b_x2, 0.0f, 3.3f, -138.0f, 138.0f);
-      joysticks.y2 = map(b_y2, 0.0f, 3.3f, -138.0f, 138.0f);
+      joysticks.x1 = map(b_x1, -3.3f, 3.3f, -82.0f,  82.0f);
+      joysticks.y1 = map(b_y1, -3.3f, 3.3f, -128.0f, 128.0f);
+      joysticks.x2 = map(b_x2, -3.3f, 3.3f, -138.0f, 138.0f);
+      joysticks.y2 = map(b_y2, -3.3f, 3.3f, -138.0f, 138.0f);
       joysticks.ts = xTaskGetTickCount();
 
       joint = inverse_kinematic(PI, arm_base, v_offset, vertical_articulation,
                                 horizontal_articulation, joysticks.x1, joysticks.y1, joysticks.x2);
       joint.tick = xTaskGetTickCount();
 
-      xQueueSend(QueueIK, &joint, 10);
+      xQueueOverwrite(QueueIK, &joint);
       xQueueSend(QueueJoysticks, &joysticks, 10);
 
       osDelayUntil(&PreviousWakeTime, 20);
@@ -264,8 +292,8 @@ void StartAdcReadings(void const * argument)
 /* USER CODE END Header_Start_debugging_task */
 void Start_debugging_task(void const * argument)
 {
-	  /* USER CODE BEGIN Start_debugging_task */
-udp_rxdata_t received_data;
+  /* USER CODE BEGIN Start_debugging_task */
+//udp_rxdata_t received_data;
 	  for(;;)
 	  {
 //		  if (xQueueReceive(QueueReceiveData, &received_data, pdMS_TO_TICKS(10)) == pdTRUE)
@@ -274,14 +302,14 @@ udp_rxdata_t received_data;
 //
 //			    	  //Send/Receive
 
-					  while(udp_receive(&received_data)==1){
-						   float val_base     =  received_data.x;
-									          float val_shoulder =  received_data.y;
-									           float val_elbow    =received_data.z;
-
-						 // xQueueReceive(QueueReceiveData, &received_data, 10);
-			printf("%.2f,%.2f,%.2f \n\r",val_base,val_shoulder,val_elbow);
-				    }
+//					  while(udp_receive(&received_data)==1){
+//						   float val_base     =  received_data.x;
+//						   float val_shoulder =  received_data.y;
+//					       float val_elbow    =received_data.z;
+//
+//						 // xQueueReceive(QueueReceiveData, &received_data, 10);
+//			printf("%.2f,%.2f,%.2f \n\r",val_base,val_shoulder,val_elbow);
+//				    }
 
 					  osDelay(10);
 
@@ -291,9 +319,9 @@ udp_rxdata_t received_data;
 
 
 
-	  }
+
   /* USER CODE END Start_debugging_task */
-//}
+}
 
 /* USER CODE BEGIN Header_Start_send_packets */
 /**
@@ -307,28 +335,35 @@ void Start_send_packets(void const * argument)
   /* USER CODE BEGIN Start_send_packets */
 	 osDelay(3000);
 
-	  ip_addr_t dest_ip;
-	  IP_ADDR4(&dest_ip, DEST_IP_ADDR0, DEST_IP_ADDR1, DEST_IP_ADDR2, DEST_IP_ADDR3);
-	  uint32_t PreviousWakeTime = osKernelSysTick();
+	  ip_addr_t dest_ip1,dest_ip2 ;
+	  IP_ADDR4(&dest_ip1, DEST_IP1_ADDR0, DEST_IP1_ADDR1, DEST_IP1_ADDR2, DEST_IP1_ADDR3);
+	  IP_ADDR4(&dest_ip2, DEST_IP2_ADDR0, DEST_IP2_ADDR1, DEST_IP2_ADDR2, DEST_IP2_ADDR3);
 
+	  printf("DEST=%s | LINK=%d | UP=%d\r\n",
+	         ip4addr_ntoa(&dest_ip1),
+	         netif_is_link_up(&gnetif),
+	         netif_is_up(&gnetif));
+	  uint32_t PreviousWakeTime = osKernelSysTick();
+	  joint_angles local_angles;
 	  for(;;)
 	  {
-	      if (xQueuePeek(QueueIK, &current_angles, pdMS_TO_TICKS(10)) == pdTRUE)
+	      if (xQueuePeek(QueueIK, &local_angles, pdMS_TO_TICKS(10)) == pdTRUE)
 	      {
 
-	    	  xQueueReceive(QueueIK, &current_angles, 10);
+	    	  xQueueReceive(QueueIK, &local_angles, 100);
 	    	  //Send/Receive
-	          float val_base     = current_angles.base;
-	          float val_shoulder = current_angles.shoulder;
-	          float val_elbow    = current_angles.elbow;
-	          udp_transmit_frame(&dest_ip, UDP_SERVER_PORT, MSG_TYPE_ANGLES, val_base, val_shoulder,  val_elbow);
+	          float val_base     = local_angles.base;
+	          float val_shoulder = local_angles.shoulder;
+	          float val_elbow    = local_angles.elbow;
+	          udp_transmit_frame(&dest_ip1, UDP_SERVER_PORT, MSG_TYPE_ANGLES, val_base, val_shoulder,  val_elbow);
+	          udp_transmit_frame(&dest_ip2, UDP_SERVER_PORT, MSG_TYPE_ANGLES, val_base, val_shoulder,  val_elbow);
+	          //printf("TX -> %.1f, %.1f, %.1f\r\n", val_base, val_shoulder, val_elbow);
 
 	      }
 	      osDelayUntil(&PreviousWakeTime, 50);
 	  }
-	  /* USER CODE END Start_send_packets */
-	}
-
+  /* USER CODE END Start_send_packets */
+}
 
 /* USER CODE BEGIN Header_Start_receive_packets */
 /**
@@ -340,9 +375,10 @@ void Start_send_packets(void const * argument)
 void Start_receive_packets(void const * argument)
 {
   /* USER CODE BEGIN Start_receive_packets */
+  /* Infinite loop */
   for(;;)
   {
-      osDelay(10);
+    osDelay(1);
   }
   /* USER CODE END Start_receive_packets */
 }

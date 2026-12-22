@@ -1,5 +1,5 @@
 ..\Core\Src\udp.c:32:6:udpServer_init	16	static
-..\Core\Src\udp.c:111:6:udp_transmit_frame	56	static
-..\Core\Src\udp.c:139:13:udp_receive_callback	64	static
-..\Core\Src\udp.c:172:10:udp_receive	16	static
-..\Core\Src\udp.c:187:10:calculate_crc16	24	static
+..\Core\Src\udp.c:111:6:udp_transmit_frame	64	static
+..\Core\Src\udp.c:149:13:udp_receive_callback	64	static
+..\Core\Src\udp.c:182:10:udp_receive	16	static
+..\Core\Src\udp.c:197:10:calculate_crc16	24	static

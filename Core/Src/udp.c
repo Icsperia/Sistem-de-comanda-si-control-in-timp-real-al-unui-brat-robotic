@@ -109,32 +109,42 @@ void udpServer_init(void)
 //    UNLOCK_TCPIP_CORE();
 //}
 void udp_transmit_frame(const ip_addr_t *addr, uint16_t port, uint8_t msg_type, float val_base, float val_shoulder, float val_elbow)
-
 {
-	static uint8_t tx_seq_counter = 0;
-    if (upcb == NULL || addr == NULL) return;
+    static uint8_t tx_seq_counter = 0;
+
+    if (upcb == NULL) {
+      // printf("UDP ERR: upcb is NULL!\r\n");
+        return;
+    }
+    if (addr == NULL) {
+     //  printf("UDP ERR: addr is NULL!\r\n");
+        return;
+    }
 
     udp_frame_t frame;
-    frame.start		 = FRAME_START;
-    frame.msg_type    = MSG_TYPE_ANGLES;
-    frame.seq_num     = tx_seq_counter++;
-    frame.x           = val_base;
-    frame.y           = val_shoulder;
-    frame.z           = val_elbow;
-    frame.crc16       = calculate_crc16((uint8_t *)&frame, offsetof(udp_frame_t, crc16));
-    frame.end		  = FRAME_END;
+    frame.start    = FRAME_START;
+    frame.msg_type = msg_type; // (era hardcodat MSG_TYPE_ANGLES)
+    frame.seq_num  = tx_seq_counter++;
+    frame.x        = val_base;
+    frame.y        = val_shoulder;
+    frame.z        = val_elbow;
+    frame.crc16    = calculate_crc16((uint8_t *)&frame, offsetof(udp_frame_t, crc16));
+    frame.end      = FRAME_END;
 
     LOCK_TCPIP_CORE();
     struct pbuf *txBuf = pbuf_alloc(PBUF_TRANSPORT, sizeof(udp_frame_t), PBUF_RAM);
     if (txBuf != NULL) {
         pbuf_take(txBuf, &frame, sizeof(udp_frame_t));
-        udp_sendto(upcb, txBuf, addr, port);
+        err_t err = udp_sendto(upcb, txBuf, addr, port);
         pbuf_free(txBuf);
-    }
+//        if (err != ERR_OK) {
+//            printf("UDP ERR: sendto failed, err=%d\r\n", err);
+     }
+//    } else {
+//        printf("UDP ERR: pbuf_alloc failed (NULL)!\r\n");
+//    }
     UNLOCK_TCPIP_CORE();
-
 }
-
 
 static void udp_receive_callback(void *arg, struct udp_pcb *pcb,
                                 struct pbuf *p, const ip_addr_t *addr, u16_t port)

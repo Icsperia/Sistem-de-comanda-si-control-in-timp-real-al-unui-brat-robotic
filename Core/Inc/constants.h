@@ -21,10 +21,17 @@ extern "C" {
 #define UDP_SERVER_PORT 3333
 #define RX_BUF_MAX_LEN  50
 #define TX_BUF_SIZE     128
-#define DEST_IP_ADDR0      192
-#define DEST_IP_ADDR1      168
-#define DEST_IP_ADDR2      1
-#define DEST_IP_ADDR3      100
+
+#define DEST_IP1_ADDR0      192
+#define DEST_IP1_ADDR1      168
+#define DEST_IP1_ADDR2      1
+#define DEST_IP1_ADDR3      50
+
+#define DEST_IP2_ADDR0   192
+#define DEST_IP2_ADDR1   168
+#define DEST_IP2_ADDR2   1
+#define DEST_IP2_ADDR3   75
+
 #define FRAME_START		0xAA55
 #define FRAME_END 		0x55AA
 /* USER CODE END Private defines */
